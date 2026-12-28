@@ -1,0 +1,16 @@
+name: 문서 사이트
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+  queue: max
+jobs:
+  site:
+    uses: Easy-H/docvenance/.github/workflows/build.yml@v2

@@ -1,0 +1,13 @@
+# 트러블슈팅 기록
+
+프로젝트에서 겪은 문제의 증상, 원인 판단, 조치를 기록합니다. 확인한 사실과 추정은 본문에서 구분합니다.
+
+## CrewOn
+
+- [SSE 재접속 중 HikariCP Connection Pool 소진](crewon/sse-hikaricp.md)
+- [JWT payload 계약 불일치](crewon/jwt-payload.md)
+
+## READTHEM
+
+- [MySQL FULLTEXT ngram 검색 누락](readthem/mysql-fulltext-ngram.md)
+- [fallback 트랜잭션의 UnexpectedRollbackException](readthem/redis-fallback-transaction.md)
