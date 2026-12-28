@@ -8,12 +8,20 @@
 
 - [SSE 재접속 중 HikariCP Connection Pool 소진](crewon/sse-hikaricp.md)
 - [JWT payload 계약 불일치](crewon/jwt-payload.md)
+- [`@WithUserDetails` 테스트의 인증 정보 누락](crewon/withuserdetails-securityuser.md)
 
 ## READTHEM
 
 - [MySQL FULLTEXT ngram 검색 누락](readthem/mysql-fulltext-ngram.md)
 - [fallback 트랜잭션의 UnexpectedRollbackException](readthem/redis-fallback-transaction.md)
+- [Redis 미배포로 도서 페이지 조회 실패](readthem/redis-missing-deployment.md)
+- [권한 값 누락으로 소셜 로그인 실패](readthem/social-login-role-null.md)
+- [Gemini 코드 리뷰의 참조 문서 누락](readthem/gemini-review-reference.md)
 
 ## 게임 클라이언트
 
 - [Happy Planet의 Firebase와 WebGL 연동](game-client/firebase-webgl.md)
+
+## cv-val
+
+- [SharedArrayBuffer 제약으로 인한 웹 배포 실패](cv-val/sharedarraybuffer.md)

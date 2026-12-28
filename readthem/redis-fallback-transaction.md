@@ -140,14 +140,10 @@ class BookService(
                 page = page,
                 size = size
             )
-        } catch (e: DataAccessException) {
-            log.warn(
-                "FULLTEXT search failed. Falling back to title search. searchTerm={}",
-                searchTerm,
-                e
-            )
+        } catch (e: Exception) {
+            log.error("FULLTEXT search failed", e)
 
-            bookQueryService.getBooksByTitleSearch(
+            bookQueryService.getBooksByLikeSearch(
                 searchTerm = searchTerm,
                 page = page,
                 size = size
@@ -182,7 +178,7 @@ class BookQueryService(
     }
 
     @Transactional(readOnly = true)
-    fun getBooksByTitleSearch(
+    fun getBooksByLikeSearch(
         searchTerm: String,
         page: Int,
         size: Int
@@ -247,9 +243,9 @@ class BookQueryService(
 2. 검색 결과를 관련도 순으로 반환
 3. fallback은 실행하지 않음
 
-### 예상하지 못한 애플리케이션 오류
+### 예외 처리 범위의 한계
 
-DTO 변환 등의 비-DB 예외는 `DataAccessException`에 포함되지 않으므로 fallback으로 숨겨지지 않고 정상적으로 상위로 전파된다.
+파사드는 `Exception` 전체를 잡는다. DTO 변환 오류처럼 DB와 관계없는 예외도 fallback으로 넘어가며, 원래 오류는 로그로만 남는다.
 
 ## 재발 방지
 
@@ -257,8 +253,8 @@ DTO 변환 등의 비-DB 예외는 `DataAccessException`에 포함되지 않으�
 - fallback은 실패한 작업과 별도의 트랜잭션 경계를 갖도록 구성한다.
 - 서비스 계층의 `try-catch` 범위와 `@Transactional` 범위를 함께 검토한다.
 - DB 전용 SQL을 사용하는 경우 H2 테스트 환경과 운영 DB의 문법 차이를 고려한다.
-- 모든 예외를 `Exception`으로 처리하지 않고, fallback 대상 예외를 구체적으로 제한한다.
-- fallback이 실행됐다는 사실을 검색어, DB 환경 등과 함께 로그로 남긴다.
+- fallback 대상 예외를 `Exception` 전체에서 DB 접근 예외로 좁힌다(아직 적용하지 않음).
+- fallback 로그에 검색어와 DB 환경을 함께 남긴다(아직 적용하지 않음).
 
 ## 배운 점
 

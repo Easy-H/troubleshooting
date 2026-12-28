@@ -4,4 +4,5 @@ nav:
     crewon: CrewOn
     readthem: READTHEM
     game-client: 게임 클라이언트
+    cv-val: cv-val
 exclude: [TEMPLATE.md]
