@@ -4,3 +4,4 @@ nav:
     crewon: CrewOn
     readthem: READTHEM
     game-client: 게임 클라이언트
+exclude: [TEMPLATE.md]

@@ -1,5 +1,8 @@
 # JWT payload 계약 불일치로 인증 정보 복원 실패
 
+- 프로젝트: CrewOn
+- 기술: Java, JWT
+
 ## 문제 상황
 
 로그인 후 access token으로 API를 호출하면 `CustomAuthenticationFilter`가 JWT payload에서 `id`, `email`, `name`을 읽어 임시 `Member` 객체를 만들고 있었다.
@@ -19,7 +22,7 @@ Map.of("id", id, "role", role)
 
 발급 측과 인증 측이 서로 다른 claim을 전제로 삼았기 때문에 `email`과 `name`을 읽는 과정에서 인증이 실패하거나 권한 정보가 올바르게 복원되지 않을 수 있었다.
 
-## 발견이 늦어진 이유
+### 발견이 늦어진 이유
 
 기존 인증 테스트는 `@WithUserDetails`와 `CustomUserDetailsService`를 이용해 DB에서 principal을 만드는 경로를 검증했다. 실제 JWT filter가 token을 파싱하고 인증 객체를 구성하는 경로는 통과하지 않았기 때문에 claim 계약의 불일치를 발견하지 못했다.
 
@@ -28,7 +31,7 @@ Map.of("id", id, "role", role)
 - JWT 발급 코드는 개인정보를 최소화하기 위해 `id`, `role`만 저장했다.
 - 인증 필터는 `Member(id, email, name)`을 만들 수 있다고 가정했다.
 - 숫자 claim을 항상 `int`로 받을 수 있다고 보고 직접 캐스팅했다.
-- DB 기반 테스트만 존재해 JWT 발급·파싱 경로 사이의 계약을 검증하지 못했다.
+- DB 기반 테스트만 존재해 JWT 발급/파싱 경로 사이의 계약을 검증하지 못했다.
 
 즉, 문제의 핵심은 개별 null 처리보다 JWT 생산자와 소비자가 공유하는 payload 계약이 명시되어 있지 않았다는 점이었다.
 
@@ -60,7 +63,7 @@ JWT(id, role)
 → 실제 Member 조회
 ```
 
-`ROLE_ADMIN` 같은 권한은 `role`에서 복원하고, 이메일·이름·소셜 연결 정보처럼 변경 가능하거나 개인정보에 해당하는 값은 필요할 때 회원 ID로 DB에서 조회하도록 책임을 분리했다.
+`ROLE_ADMIN` 같은 권한은 `role`에서 복원하고, 이메일/이름/소셜 연결 정보처럼 변경 가능하거나 개인정보에 해당하는 값은 필요할 때 회원 ID로 DB에서 조회하도록 책임을 분리했다.
 
 ## 재발 방지
 

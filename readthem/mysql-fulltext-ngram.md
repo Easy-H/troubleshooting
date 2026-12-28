@@ -1,6 +1,9 @@
 # MySQL FULLTEXT ngram 검색 누락과 stopword
 
-## 1. 개요
+- 프로젝트: READTHEM
+- 기술: MySQL, InnoDB FULLTEXT, ngram
+
+## 문제 상황
 
 - 기존 `LIKE '%keyword%'` 기반 도서 검색을 MySQL `FULLTEXT INDEX` 기반 검색으로 변경
 - 검색 대상 컬럼
@@ -31,9 +34,7 @@ ORDER BY
   - FULLTEXT 설정 변경 및 인덱스 재생성 절차 정리
   - 검색 결과와 성능 검증 방법 정리
 
----
-
-## 2. 사용 환경
+### 사용 환경
 
 - FULLTEXT 인덱스 구성
 
@@ -71,9 +72,7 @@ ngram_token_size                = 2
   - ngram 토큰 크기: 2
   - InnoDB 기본 stopword: 활성화
 
----
-
-## 3. 문제 현상
+### 문제 현상
 
 - 다음 두 쿼리의 결과가 다르게 조회되는 현상 발생
 
@@ -98,9 +97,9 @@ WHERE MATCH(title, authors, publisher)
   - 대소문자별 검색 결과 차이로 추정되는 현상 발생
   - FULLTEXT 인덱스 재생성 직후 검색 속도 저하
 
----
+## 원인
 
-## 4. 원인: ngram 파서와 기본 stopword의 조합
+### ngram 파서와 기본 stopword의 조합
 
 - InnoDB FULLTEXT 검색의 기본 stopword 기능 활성화
 
@@ -135,9 +134,7 @@ va → a 포함 → 제외
   - MySQL 기본 영어 stopword가 ngram 토큰을 과도하게 제거할 가능성 존재
   - 한국어와 영어가 혼합된 데이터에서 기본 stopword 사용 시 검색 누락 가능성 증가
 
----
-
-## 5. 대소문자 문제로 오인한 원인
+### 대소문자 문제로 오인한 원인
 
 - 테이블 Collation
 
@@ -184,9 +181,78 @@ WHERE MATCH(title, authors, publisher)
   - 검색 대상 컬럼 차이
   - FULLTEXT 인덱스 생성 시점의 설정 차이
 
----
+### `LIKE`와 FULLTEXT 검색 결과 차이
 
-## 6. 해결: stopword 비활성화 후 FULLTEXT 인덱스 재생성
+- 비교 쿼리
+
+```sql
+SELECT COUNT(*)
+FROM book
+WHERE title LIKE '%Java%';
+```
+
+```sql
+SELECT COUNT(*)
+FROM book
+WHERE MATCH(title, authors, publisher)
+      AGAINST('Java' IN BOOLEAN MODE);
+```
+
+#### `LIKE` 검색
+
+- 검색 대상
+  - `title` 컬럼
+- 검색 방식
+  - 실제 문자열에 검색어가 연속으로 포함되는지 검사
+- stopword
+  - 미적용
+- 일반 인덱스
+  - 선행 `%`로 인해 B-tree 인덱스 사용 어려움
+- 성능
+  - 많은 행의 문자열 직접 검사 가능성
+  - 대용량 테이블에서 검색 성능 저하 가능성
+
+#### FULLTEXT 검색
+
+- 검색 대상
+  - `title`
+  - `authors`
+  - `publisher`
+- 검색 방식
+  - ngram 토큰 및 FULLTEXT 역색인 사용
+- stopword
+  - 인덱스 생성 당시 설정에 따라 적용
+- 관련도
+  - 관련도 점수 계산 가능
+- 성능
+  - 역색인을 이용한 검색
+  - 반복적인 부분 문자열 검색에 일반적으로 유리한 구조
+
+#### 검색 결과 건수가 다른 이유
+
+- 검색 대상 컬럼 차이
+- FULLTEXT 검색의 ngram 토큰화 영향
+- FULLTEXT 인덱스 생성 시점의 stopword 정책 영향
+- Boolean mode의 검색 규칙 적용
+- `LIKE`의 실제 문자열 직접 비교 방식
+- 제목만 동일한 범위로 비교할 경우 제목 전용 FULLTEXT 인덱스 필요
+
+```sql
+ALTER TABLE book
+    ADD FULLTEXT INDEX ft_book_title (title)
+    WITH PARSER ngram;
+```
+
+```sql
+SELECT COUNT(*)
+FROM book
+WHERE MATCH(title)
+      AGAINST('Java' IN BOOLEAN MODE);
+```
+
+## 해결
+
+### stopword 비활성화 후 FULLTEXT 인덱스 재생성
 
 - 현재 MySQL 세션의 stopword 비활성화
 
@@ -241,9 +307,7 @@ SELECT
   - stopword 비활성화 상태로 FULLTEXT 인덱스 재생성
   - `Java` 검색 정상화
 
----
-
-## 7. 인덱스 재생성 시 주의사항
+### 인덱스 재생성 시 주의사항
 
 - 최초 실행한 인덱스 재생성 명령
 
@@ -308,9 +372,132 @@ ALTER TABLE book
   - 대용량 테이블의 인덱스 생성 시간 기록
   - 서비스 사용량이 적은 시간대에 작업 수행
 
----
+### 글로벌 stopword 설정
 
-## 8. FULLTEXT 인덱스 내부 토큰 검증
+- 세션 설정
+
+```sql
+SET SESSION innodb_ft_enable_stopword = OFF;
+```
+
+- 세션 설정 특성
+  - 현재 MySQL 연결에만 적용
+  - 연결 종료 시 세션 설정 소멸
+  - 해당 세션에서 생성한 FULLTEXT 인덱스는 테이블에 영구 유지
+  - FULLTEXT 인덱스 자체가 세션에 종속되는 것은 아님
+
+#### 현재 서버의 글로벌 기본값 변경
+
+```sql
+SET GLOBAL innodb_ft_enable_stopword = OFF;
+```
+
+- 글로벌 값 확인
+
+```sql
+SELECT @@GLOBAL.innodb_ft_enable_stopword;
+```
+
+- 글로벌 설정 특성
+  - 이후 생성되는 새 연결의 기본값으로 사용
+  - 이미 연결된 세션의 값은 자동으로 변경되지 않을 수 있음
+  - 기존 FULLTEXT 인덱스는 자동으로 재구축되지 않음
+
+#### MySQL 재시작 후에도 유지
+
+```sql
+SET PERSIST innodb_ft_enable_stopword = OFF;
+```
+
+- 적용 효과
+  - 현재 글로벌 값 변경
+  - 영구 설정으로 저장
+  - MySQL 재시작 후에도 설정 유지
+- 확인
+
+```sql
+SELECT
+    @@GLOBAL.innodb_ft_enable_stopword,
+    @@SESSION.innodb_ft_enable_stopword;
+```
+
+#### 설정 파일로 관리
+
+```
+[mysqld]
+innodb_ft_enable_stopword=OFF
+```
+
+- 설정 파일 변경 후 MySQL 재시작 필요
+- 설정 변경 후 기존 FULLTEXT 인덱스 재생성 필요
+
+### 검색 쿼리 최적화
+
+- 기존 쿼리의 `b.*` 사용
+  - 검색 목록에 불필요한 대용량 컬럼 조회 가능성
+- 주요 대용량 컬럼
+  - `title`
+  - `authors`
+  - `description`
+- 검색 목록에 필요한 컬럼만 조회
+
+```sql
+SELECT
+    b.id,
+    b.title,
+    b.authors,
+    b.publisher,
+    b.img_url,
+    b.average_rating,
+    b.review_count,
+    MATCH(b.title, b.authors, b.publisher)
+        AGAINST(:keyword IN BOOLEAN MODE) AS score
+FROM book b
+WHERE MATCH(b.title, b.authors, b.publisher)
+      AGAINST(:keyword IN BOOLEAN MODE)
+ORDER BY score DESC, b.id DESC
+LIMIT :limit;
+```
+
+- 적용 가능한 최적화
+  - `b.*` 사용 최소화
+  - 검색 결과 `LIMIT` 적용
+  - 상세 설명 컬럼의 상세 페이지 별도 조회
+  - 불필요한 `COUNT(*)` 생략
+  - `LIMIT + 1` 방식으로 다음 페이지 존재 여부 확인
+  - 큰 `OFFSET` 사용 최소화
+  - 필요 시 커서 기반 페이지네이션 적용
+
+### 최종 적용 구성
+
+- 최종 MySQL FULLTEXT 설정
+
+```
+FULLTEXT parser      = ngram
+ngram_token_size     = 2
+stopword             = OFF
+character set        = utf8mb4
+collation            = utf8mb4_0900_ai_ci
+```
+
+- FULLTEXT 인덱스
+
+```sql
+FULLTEXT INDEX ft_book_search
+    (title, authors, publisher)
+    WITH PARSER ngram
+```
+
+- 검색 정책
+  - `MATCH ... AGAINST ... IN BOOLEAN MODE` 사용
+  - 검색 결과에 `LIMIT` 적용
+  - 필요한 컬럼만 조회
+  - 인덱스 생성 전 stopword 설정 확인
+  - 인덱스 생성 후 실제 검색어로 결과 검증
+
+## 검증 결과
+
+### FULLTEXT 인덱스 내부 토큰 검증
 
 - 대상 테이블의 FULLTEXT 보조 테이블 지정
 
@@ -354,146 +541,12 @@ và
   - FULLTEXT 내부 토큰 검증 시 `HEX(WORD)` 기준 확인 필요
   - `INNODB_FT_INDEX_TABLE` 조회 전 `innodb_ft_aux_table` 대상 확인 필요
 
----
-
-## 9. 글로벌 stopword 설정
-
-- 세션 설정
-
-```sql
-SET SESSION innodb_ft_enable_stopword = OFF;
-```
-
-- 세션 설정 특성
-  - 현재 MySQL 연결에만 적용
-  - 연결 종료 시 세션 설정 소멸
-  - 해당 세션에서 생성한 FULLTEXT 인덱스는 테이블에 영구 유지
-  - FULLTEXT 인덱스 자체가 세션에 종속되는 것은 아님
-
-### 현재 서버의 글로벌 기본값 변경
-
-```sql
-SET GLOBAL innodb_ft_enable_stopword = OFF;
-```
-
-- 글로벌 값 확인
-
-```sql
-SELECT @@GLOBAL.innodb_ft_enable_stopword;
-```
-
-- 글로벌 설정 특성
-  - 이후 생성되는 새 연결의 기본값으로 사용
-  - 이미 연결된 세션의 값은 자동으로 변경되지 않을 수 있음
-  - 기존 FULLTEXT 인덱스는 자동으로 재구축되지 않음
-
-### MySQL 재시작 후에도 유지
-
-```sql
-SET PERSIST innodb_ft_enable_stopword = OFF;
-```
-
-- 적용 효과
-  - 현재 글로벌 값 변경
-  - 영구 설정으로 저장
-  - MySQL 재시작 후에도 설정 유지
-- 확인
-
-```sql
-SELECT
-    @@GLOBAL.innodb_ft_enable_stopword,
-    @@SESSION.innodb_ft_enable_stopword;
-```
-
-### 설정 파일로 관리
-
-```
-[mysqld]
-innodb_ft_enable_stopword=OFF
-```
-
-- 설정 파일 변경 후 MySQL 재시작 필요
-- 설정 변경 후 기존 FULLTEXT 인덱스 재생성 필요
-
----
-
-## 10. `LIKE`와 FULLTEXT 검색 결과 차이
-
-- 비교 쿼리
-
-```sql
-SELECT COUNT(*)
-FROM book
-WHERE title LIKE '%Java%';
-```
-
-```sql
-SELECT COUNT(*)
-FROM book
-WHERE MATCH(title, authors, publisher)
-      AGAINST('Java' IN BOOLEAN MODE);
-```
-
-### `LIKE` 검색
-
-- 검색 대상
-  - `title` 컬럼
-- 검색 방식
-  - 실제 문자열에 검색어가 연속으로 포함되는지 검사
-- stopword
-  - 미적용
-- 일반 인덱스
-  - 선행 `%`로 인해 B-tree 인덱스 사용 어려움
-- 성능
-  - 많은 행의 문자열 직접 검사 가능성
-  - 대용량 테이블에서 검색 성능 저하 가능성
-
-### FULLTEXT 검색
-
-- 검색 대상
-  - `title`
-  - `authors`
-  - `publisher`
-- 검색 방식
-  - ngram 토큰 및 FULLTEXT 역색인 사용
-- stopword
-  - 인덱스 생성 당시 설정에 따라 적용
-- 관련도
-  - 관련도 점수 계산 가능
-- 성능
-  - 역색인을 이용한 검색
-  - 반복적인 부분 문자열 검색에 일반적으로 유리한 구조
-
-### 검색 결과 건수가 다른 이유
-
-- 검색 대상 컬럼 차이
-- FULLTEXT 검색의 ngram 토큰화 영향
-- FULLTEXT 인덱스 생성 시점의 stopword 정책 영향
-- Boolean mode의 검색 규칙 적용
-- `LIKE`의 실제 문자열 직접 비교 방식
-- 제목만 동일한 범위로 비교할 경우 제목 전용 FULLTEXT 인덱스 필요
-
-```sql
-ALTER TABLE book
-    ADD FULLTEXT INDEX ft_book_title (title)
-    WITH PARSER ngram;
-```
-
-```sql
-SELECT COUNT(*)
-FROM book
-WHERE MATCH(title)
-      AGAINST('Java' IN BOOLEAN MODE);
-```
-
----
-
-## 11. 검색 성능 저하와 캐시 영향
+### 검색 성능 저하와 캐시 영향
 
 - stopword 비활성화 후 FULLTEXT 검색 결과 정상화
 - 인덱스 재생성 직후 검색 속도 일시적 저하
 
-### 처음 의심한 원인
+#### 처음 의심한 원인
 
 - stopword 비활성화에 따른 기존 제외 토큰의 인덱싱
 
@@ -510,7 +563,7 @@ Java → ja, av, va
   - InnoDB 버퍼 풀 사용량
   - INSERT 및 UPDATE 시 인덱스 갱신 비용
 
-### 실제 확인 결과
+#### 실제 확인 결과
 
 - 동일하거나 유사한 검색 반복 후 검색 속도 회복
 - 인덱스 재생성 직후 콜드 캐시 영향으로 판단
@@ -524,77 +577,7 @@ Java → ja, av, va
   - 이번 일시적인 성능 저하의 주요 원인은 콜드 캐시
   - 성능 측정 시 콜드 캐시와 워밍 캐시 구분 필요
 
----
-
-## 12. 검색 쿼리 최적화
-
-- 기존 쿼리의 `b.*` 사용
-  - 검색 목록에 불필요한 대용량 컬럼 조회 가능성
-- 주요 대용량 컬럼
-  - `title`
-  - `authors`
-  - `description`
-- 검색 목록에 필요한 컬럼만 조회
-
-```sql
-SELECT
-    b.id,
-    b.title,
-    b.authors,
-    b.publisher,
-    b.img_url,
-    b.average_rating,
-    b.review_count,
-    MATCH(b.title, b.authors, b.publisher)
-        AGAINST(:keyword IN BOOLEAN MODE) AS score
-FROM book b
-WHERE MATCH(b.title, b.authors, b.publisher)
-      AGAINST(:keyword IN BOOLEAN MODE)
-ORDER BY score DESC, b.id DESC
-LIMIT :limit;
-```
-
-- 적용 가능한 최적화
-  - `b.*` 사용 최소화
-  - 검색 결과 `LIMIT` 적용
-  - 상세 설명 컬럼의 상세 페이지 별도 조회
-  - 불필요한 `COUNT(*)` 생략
-  - `LIMIT + 1` 방식으로 다음 페이지 존재 여부 확인
-  - 큰 `OFFSET` 사용 최소화
-  - 필요 시 커서 기반 페이지네이션 적용
-
----
-
-## 13. 최종 적용 구성
-
-- 최종 MySQL FULLTEXT 설정
-
-```
-FULLTEXT parser      = ngram
-ngram_token_size     = 2
-stopword             = OFF
-character set        = utf8mb4
-collation            = utf8mb4_0900_ai_ci
-```
-
-- FULLTEXT 인덱스
-
-```sql
-FULLTEXT INDEX ft_book_search
-    (title, authors, publisher)
-    WITH PARSER ngram
-```
-
-- 검색 정책
-  - `MATCH ... AGAINST ... IN BOOLEAN MODE` 사용
-  - 검색 결과에 `LIMIT` 적용
-  - 필요한 컬럼만 조회
-  - 인덱스 생성 전 stopword 설정 확인
-  - 인덱스 생성 후 실제 검색어로 결과 검증
-
----
-
-## 14. ngram FULLTEXT 적용 시 핵심 주의사항
+## 재발 방지
 
 ### 기본 stopword 목록 확인 필요
 
@@ -652,9 +635,9 @@ SELECT @@SESSION.innodb_ft_enable_stopword;
 - 반복 실행 후 워밍 캐시 상태의 검색 시간 측정 필요
 - 검색어별 결과 건수와 선택도를 함께 고려한 성능 비교 필요
 
----
+## 배운 점
 
-## 15. 최종 요약
+### 최종 요약
 
 - 한국어 부분 문자열 검색 지원을 위한 2글자 ngram FULLTEXT 인덱스 적용
 - 기본 stopword 활성화 상태에서 `Java` 토큰화
