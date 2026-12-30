@@ -13,6 +13,4 @@ concurrency:
   queue: max
 jobs:
   site:
-    uses: chess-freak/outpost/.github/workflows/build.yml@main
-    with:
-      site_ref: main
+    uses: chess-freak/outpost/.github/workflows/build.yml@v2
