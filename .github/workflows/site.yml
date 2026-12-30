@@ -13,4 +13,4 @@ concurrency:
   queue: max
 jobs:
   site:
-    uses: Easy-H/docvenance/.github/workflows/build.yml@v2
+    uses: chess-freak/outpost/.github/workflows/build.yml@v2
